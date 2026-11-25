@@ -685,10 +685,7 @@ func (resolver *serviceResolver) updateGuardianStateIfNeeded(userAddress []byte,
 	}
 
 	for attempt := 0; attempt < maxConcurrentUpdateAttempts; attempt++ {
-		guardianInfo, found := getGuardianInfo(userInfo, guardianAddress)
-		if !found {
-			return nil
-		}
+		guardianInfo, _ := getGuardianInfo(userInfo, guardianAddress)
 		if !isSameOTPInfo(guardianInfo.OTPData, verifiedGuardian.OTPData) {
 			return ErrConcurrentUpdate
 		}
