@@ -613,7 +613,7 @@ func TestMongoDBClient_PutIfVersion(t *testing.T) {
 		require.Equal(mt, storage.ErrVersionMismatch, err)
 	})
 
-	mt.Run("match should work, filter on version, increment it and never upsert", func(mt *mtest.T) {
+	mt.Run("match should work, filter on version, set the next one and never upsert", func(mt *mtest.T) {
 		mt.Parallel()
 
 		mt.AddMockResponses(mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}, bson.E{Key: "nModified", Value: 1}))
@@ -626,7 +626,7 @@ func TestMongoDBClient_PutIfVersion(t *testing.T) {
 
 		update := mt.GetStartedEvent().Command.Lookup("updates").Array().Index(0).Value().Document()
 		require.Equal(mt, int64(3), update.Lookup("q", "version").Int64())
-		require.Equal(mt, int64(1), update.Lookup("u", "$inc", "version").Int64())
+		require.Equal(mt, int64(4), update.Lookup("u", "$set", "version").Int64())
 		_, setValue := update.Lookup("u", "$set", "value").Binary()
 		require.Equal(mt, []byte("data"), setValue)
 		upsert, err := update.LookupErr("upsert")
@@ -653,5 +653,6 @@ func TestMongoDBClient_PutIfVersion(t *testing.T) {
 		require.Equal(mt, 2, len(values))
 		require.Equal(mt, bson.TypeNull, values[0].Type)
 		require.Equal(mt, int64(0), values[1].Int64())
+		require.Equal(mt, int64(1), update.Lookup("u", "$set", "version").Int64())
 	})
 }

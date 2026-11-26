@@ -687,7 +687,7 @@ func (resolver *serviceResolver) updateGuardianStateIfNeeded(userAddress []byte,
 	for attempt := 0; attempt < maxConcurrentUpdateAttempts; attempt++ {
 		guardianInfo, _ := getGuardianInfo(userInfo, guardianAddress)
 		if !isSameOTPInfo(guardianInfo.OTPData, verifiedGuardian.OTPData) {
-			return ErrConcurrentUpdate
+			return ErrGuardianOTPChanged
 		}
 		if guardianInfo.State != core.NotUsable {
 			return nil
@@ -708,7 +708,7 @@ func (resolver *serviceResolver) updateGuardianStateIfNeeded(userAddress []byte,
 		userInfo, version = *freshUserInfo, freshVersion
 	}
 
-	return ErrConcurrentUpdate
+	return ErrVerificationConflict
 }
 
 // getGuardianInfo returns a copy of the user's guardian with the provided public key

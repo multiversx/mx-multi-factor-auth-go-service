@@ -258,8 +258,10 @@ func (mdc *mongodbClient) PutIfVersion(collID CollectionID, key []byte, data []b
 	}
 
 	update := bson.D{
-		{Key: "$set", Value: bson.D{{Key: "value", Value: data}}},
-		{Key: "$inc", Value: bson.D{{Key: "version", Value: int64(1)}}},
+		{Key: "$set", Value: bson.D{
+			{Key: "value", Value: data},
+			{Key: "version", Value: expectedVersion + 1}, // $inc fails on null
+		}},
 	}
 
 	t := time.Now()

@@ -88,3 +88,9 @@ var ErrAccountHasNoActiveGuardian = errors.New("no active guardian for the accou
 
 // ErrConcurrentUpdate signals that the user data was changed concurrently and the request should be retried
 var ErrConcurrentUpdate = errors.New("user data was updated concurrently, please retry")
+
+// ErrGuardianOTPChanged signals that a newer registration replaced the verified guardian secret
+var ErrGuardianOTPChanged = errors.New("guardian secret was replaced by a newer registration, please use the latest one")
+
+// ErrVerificationConflict signals that the guardian state could not be saved, the used code cannot be resubmitted
+var ErrVerificationConflict = errors.New("user data was updated concurrently, please submit a new code")

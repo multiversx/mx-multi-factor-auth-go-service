@@ -550,7 +550,9 @@ func handleHTTPError(err string) (int, chainApiShared.ReturnCode) {
 		return http.StatusForbidden, chainApiShared.ReturnCodeRequestError
 	}
 
-	if strings.Contains(err, resolver.ErrConcurrentUpdate.Error()) {
+	if strings.Contains(err, resolver.ErrConcurrentUpdate.Error()) ||
+		strings.Contains(err, resolver.ErrGuardianOTPChanged.Error()) ||
+		strings.Contains(err, resolver.ErrVerificationConflict.Error()) {
 		return http.StatusConflict, chainApiShared.ReturnCodeRequestError
 	}
 
