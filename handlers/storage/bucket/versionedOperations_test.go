@@ -125,7 +125,7 @@ func TestBucketIndexHandler_VersionedOperations(t *testing.T) {
 		t.Parallel()
 
 		handler, _ := NewBucketIndexHandler(testscommon.NewStorerMock())
-		require.Nil(t, handler.Put([]byte("key"), []byte("data")))
+		require.Nil(t, handler.Insert([]byte("key"), []byte("data")))
 
 		data, version, err := handler.GetWithVersion([]byte("key"))
 		assert.Nil(t, err)

@@ -2,7 +2,6 @@ package testscommon
 
 // BucketIndexHandlerStub -
 type BucketIndexHandlerStub struct {
-	PutCalled                 func(key, data []byte) error
 	GetCalled                 func(key []byte) ([]byte, error)
 	GetWithVersionCalled      func(key []byte) ([]byte, int64, error)
 	InsertCalled              func(key, data []byte) error
@@ -11,14 +10,6 @@ type BucketIndexHandlerStub struct {
 	CloseCalled               func() error
 	AllocateBucketIndexCalled func() (uint32, error)
 	GetLastIndexCalled        func() (uint32, error)
-}
-
-// Put -
-func (stub *BucketIndexHandlerStub) Put(key, data []byte) error {
-	if stub.PutCalled != nil {
-		return stub.PutCalled(key, data)
-	}
-	return nil
 }
 
 // Get -

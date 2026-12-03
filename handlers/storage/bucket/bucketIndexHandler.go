@@ -57,11 +57,6 @@ func (handler *bucketIndexHandler) AllocateBucketIndex() (uint32, error) {
 	return index, handler.saveNewIndex(index)
 }
 
-// Put adds data to the bucket
-func (handler *bucketIndexHandler) Put(key, data []byte) error {
-	return handler.bucket.Put(key, data)
-}
-
 // Get returns the value for the key from the bucket
 func (handler *bucketIndexHandler) Get(key []byte) ([]byte, error) {
 	return handler.bucket.Get(key)

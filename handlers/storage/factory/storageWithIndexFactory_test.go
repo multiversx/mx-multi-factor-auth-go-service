@@ -196,7 +196,7 @@ func TestMongoCollectionIDs(t *testing.T) {
 			for j := uint32(0); j < numCollections; j++ {
 				key := []byte{byte(j)}
 
-				err := shardedStorageInstance.Put(key, []byte("data"))
+				err := shardedStorageInstance.Insert(key, []byte("data"))
 				require.Nil(t, err)
 
 				checkCollectionIDsMapping(t, client, key)

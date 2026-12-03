@@ -87,7 +87,7 @@ func TestMongoDBIndexHandler_Operations(t *testing.T) {
 				_, err := handler.AllocateBucketIndex()
 				assert.Nil(t, err)
 			case 1:
-				assert.Nil(t, handler.Put([]byte("key"), []byte("data")))
+				assert.Nil(t, handler.PutIfVersion([]byte("key"), []byte("data"), 0))
 			case 2:
 				_, err := handler.Get([]byte("key"))
 				assert.Nil(t, err)

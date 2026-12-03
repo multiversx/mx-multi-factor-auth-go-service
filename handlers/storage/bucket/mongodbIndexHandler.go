@@ -42,11 +42,6 @@ func (handler *mongodbIndexHandler) AllocateBucketIndex() (uint32, error) {
 	return handler.mongodbClient.IncrementIndex(handler.usersColl, []byte(lastIndexKey))
 }
 
-// Put adds data to storer
-func (handler *mongodbIndexHandler) Put(key, data []byte) error {
-	return handler.mongodbClient.Put(handler.usersColl, key, data)
-}
-
 // Get returns the value for the key from storer
 func (handler *mongodbIndexHandler) Get(key []byte) ([]byte, error) {
 	return handler.mongodbClient.Get(handler.usersColl, key)

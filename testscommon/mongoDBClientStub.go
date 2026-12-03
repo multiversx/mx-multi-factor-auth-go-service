@@ -6,7 +6,6 @@ import (
 
 // MongoDBClientStub implemented mongodb client wraper interface
 type MongoDBClientStub struct {
-	PutCalled                  func(coll mongodb.CollectionID, key []byte, data []byte) error
 	GetCalled                  func(coll mongodb.CollectionID, key []byte) ([]byte, error)
 	GetWithVersionCalled       func(coll mongodb.CollectionID, key []byte) ([]byte, int64, error)
 	InsertCalled               func(coll mongodb.CollectionID, key []byte, data []byte) error
@@ -18,15 +17,6 @@ type MongoDBClientStub struct {
 	PutIndexIfNotExistsCalled  func(collID mongodb.CollectionID, key []byte, index uint32) error
 	GetAllCollectionsIDsCalled func() []mongodb.CollectionID
 	CloseCalled                func() error
-}
-
-// Put -
-func (m *MongoDBClientStub) Put(coll mongodb.CollectionID, key []byte, data []byte) error {
-	if m.PutCalled != nil {
-		return m.PutCalled(coll, key, data)
-	}
-
-	return nil
 }
 
 // Get -

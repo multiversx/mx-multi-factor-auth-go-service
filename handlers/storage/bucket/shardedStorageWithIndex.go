@@ -65,16 +65,6 @@ func (sswi *shardedStorageWithIndex) AllocateIndex(address []byte) (uint32, erro
 	return sswi.getNextFinalIndex(baseIndex, bucketID), nil
 }
 
-// Put adds data to the bucket where the key should be
-func (sswi *shardedStorageWithIndex) Put(key, data []byte) error {
-	bucket, _, err := sswi.getBucketForKey(key)
-	if err != nil {
-		return err
-	}
-
-	return bucket.Put(key, data)
-}
-
 // Get returns the value for the key from the bucket where the key should be
 func (sswi *shardedStorageWithIndex) Get(key []byte) ([]byte, error) {
 	bucket, _, err := sswi.getBucketForKey(key)

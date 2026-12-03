@@ -30,19 +30,6 @@ func (mock *shardedStorageWithIndexMock) AllocateIndex(_ []byte) (uint32, error)
 	return 0, nil
 }
 
-// Put keeps the stored version, like a mongodb $set
-func (mock *shardedStorageWithIndexMock) Put(key, data []byte) error {
-	mock.mut.Lock()
-	defer mock.mut.Unlock()
-	entry, ok := mock.cache[string(key)]
-	if !ok {
-		mock.cache[string(key)] = &versionedEntry{data: data}
-		return nil
-	}
-	entry.data = data
-	return nil
-}
-
 // Get -
 func (mock *shardedStorageWithIndexMock) Get(key []byte) ([]byte, error) {
 	data, _, err := mock.GetWithVersion(key)

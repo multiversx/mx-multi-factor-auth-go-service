@@ -85,7 +85,6 @@ type BucketIDProvider interface {
 
 // IndexHandler defines the methods for a component which handles indexes
 type IndexHandler interface {
-	Put(key, data []byte) error
 	Get(key []byte) ([]byte, error)
 	GetWithVersion(key []byte) ([]byte, int64, error)
 	Insert(key, data []byte) error
@@ -100,7 +99,6 @@ type IndexHandler interface {
 // StorageWithIndex defines the methods for a component that holds multiple BucketIndexHandler
 type StorageWithIndex interface {
 	AllocateIndex(address []byte) (uint32, error)
-	Put(key, data []byte) error
 	Get(key []byte) ([]byte, error)
 	GetWithVersion(key []byte) ([]byte, int64, error)
 	Insert(key, data []byte) error

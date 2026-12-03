@@ -3,7 +3,6 @@ package testscommon
 // ShardedStorageWithIndexStub -
 type ShardedStorageWithIndexStub struct {
 	AllocateIndexCalled       func(address []byte) (uint32, error)
-	PutCalled                 func(key, data []byte) error
 	GetCalled                 func(key []byte) ([]byte, error)
 	GetWithVersionCalled      func(key []byte) ([]byte, int64, error)
 	InsertCalled              func(key, data []byte) error
@@ -20,14 +19,6 @@ func (stub *ShardedStorageWithIndexStub) AllocateIndex(address []byte) (uint32, 
 		return stub.AllocateIndexCalled(address)
 	}
 	return 0, nil
-}
-
-// Put -
-func (stub *ShardedStorageWithIndexStub) Put(key, data []byte) error {
-	if stub.PutCalled != nil {
-		return stub.PutCalled(key, data)
-	}
-	return nil
 }
 
 // Get -
@@ -47,20 +38,20 @@ func (stub *ShardedStorageWithIndexStub) GetWithVersion(key []byte) ([]byte, int
 	return data, 0, err
 }
 
-// Insert falls back to PutCalled
+// Insert -
 func (stub *ShardedStorageWithIndexStub) Insert(key, data []byte) error {
 	if stub.InsertCalled != nil {
 		return stub.InsertCalled(key, data)
 	}
-	return stub.Put(key, data)
+	return nil
 }
 
-// PutIfVersion falls back to PutCalled
+// PutIfVersion -
 func (stub *ShardedStorageWithIndexStub) PutIfVersion(key, data []byte, expectedVersion int64) error {
 	if stub.PutIfVersionCalled != nil {
 		return stub.PutIfVersionCalled(key, data, expectedVersion)
 	}
-	return stub.Put(key, data)
+	return nil
 }
 
 // Has -

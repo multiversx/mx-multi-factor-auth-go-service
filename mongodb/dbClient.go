@@ -30,7 +30,6 @@ const (
 	getIndexMetricLabel = "GetIndex"
 	delMetricLabel      = "DeleteOne"
 	findMetricLabel     = "FindOne"
-	updateMetricLabel   = "UpdateOne"
 	incMetricLabel      = "Increment"
 
 	findPrimaryMetricLabel       = "FindOnePrimary"
@@ -125,34 +124,6 @@ func (mdc *mongodbClient) createCollections(numUsersColls uint32) {
 // GetAllCollectionsIDs returns collections names as array of collection ids
 func (mdc *mongodbClient) GetAllCollectionsIDs() []CollectionID {
 	return mdc.collectionsIDs
-}
-
-// Put will set key value pair into specified collection
-func (mdc *mongodbClient) Put(collID CollectionID, key []byte, data []byte) error {
-	coll, ok := mdc.collections[collID]
-	if !ok {
-		return ErrCollectionNotFound
-	}
-
-	filter := bson.D{{Key: "_id", Value: string(key)}}
-	update := bson.D{{Key: "$set",
-		Value: bson.D{
-			{Key: "_id", Value: string(key)},
-			{Key: "value", Value: data},
-		},
-	}}
-
-	opts := options.Update().SetUpsert(true)
-
-	t := time.Now()
-	_, err := coll.UpdateOne(mdc.ctx, filter, update, opts)
-	duration := time.Since(t)
-	if err != nil {
-		return err
-	}
-	mdc.metricsHandler.AddRequestData(getOpID(updateMetricLabel), duration, metrics.NonErrorCode)
-
-	return nil
 }
 
 func (mdc *mongodbClient) findOne(collID CollectionID, key []byte) (*mongoEntry, error) {

@@ -71,56 +71,6 @@ func TestNewMongoDBClient(t *testing.T) {
 	})
 }
 
-func TestMongoDBClient_Put(t *testing.T) {
-	t.Parallel()
-
-	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
-	defer mt.Close()
-
-	mt.Run("collection not found", func(mt *mtest.T) {
-		mt.Parallel()
-
-		client, err := mongodb.NewClient(mt.Client, "dbName", 4, &testscommon.StatusMetricsStub{})
-		require.Nil(mt, err)
-
-		err = client.Put("another coll", []byte("key1"), []byte("data"))
-		require.Equal(mt, mongodb.ErrCollectionNotFound, err)
-	})
-
-	mt.Run("should fail", func(mt *mtest.T) {
-		mt.Parallel()
-
-		mt.AddMockResponses(
-			mtest.CreateCommandErrorResponse(mtest.CommandError{
-				Code:    1,
-				Message: errExpected.Error(),
-			}),
-		)
-
-		client, err := mongodb.NewClient(mt.Client, "dbName", 4, &testscommon.StatusMetricsStub{})
-		require.Nil(mt, err)
-
-		err = client.Put(usersCollID, []byte("key1"), []byte("data"))
-		require.Equal(mt, errExpected.Error(), err.Error())
-	})
-
-	mt.Run("should work", func(mt *mtest.T) {
-		mt.Parallel()
-
-		mt.AddMockResponses(
-			mtest.CreateCursorResponse(1, "foo.bar", mtest.FirstBatch, bson.D{
-				{Key: "_id", Value: "key2"},
-				{Key: "value", Value: []byte("value")},
-			}))
-
-		client, err := mongodb.NewClient(mt.Client, "dbName", 4, &testscommon.StatusMetricsStub{})
-		require.Nil(mt, err)
-
-		err = client.Put(usersCollID, []byte("key1"), []byte("data"))
-		require.Nil(mt, err)
-	})
-}
-
 func TestMongoDBClient_PutIndexIfNotExists(t *testing.T) {
 	t.Parallel()
 

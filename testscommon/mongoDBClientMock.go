@@ -38,26 +38,6 @@ func NewMongoDBClientMock(numCollections uint32) *mongoDBClientMock {
 	}
 }
 
-// Put -
-func (m *mongoDBClientMock) Put(coll mongodb.CollectionID, key []byte, data []byte) error {
-	m.mut.Lock()
-	defer m.mut.Unlock()
-
-	collection, ok := m.collections[coll]
-	if !ok {
-		return mongodb.ErrCollectionNotFound
-	}
-
-	entry, ok := collection.cache[string(key)]
-	if !ok {
-		collection.cache[string(key)] = &versionedEntry{data: data}
-		return nil
-	}
-	entry.data = data
-
-	return nil
-}
-
 // Get -
 func (m *mongoDBClientMock) Get(coll mongodb.CollectionID, key []byte) ([]byte, error) {
 	m.mut.Lock()
