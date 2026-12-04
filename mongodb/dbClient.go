@@ -14,6 +14,7 @@ import (
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/mongo/readconcern"
 	"go.mongodb.org/mongo-driver/mongo/readpref"
 )
 
@@ -107,7 +108,10 @@ func (mdc *mongodbClient) createCollections(numUsersColls uint32) {
 	collections := make(map[CollectionID]*mongo.Collection)
 	primaryColls := make(map[CollectionID]*mongo.Collection)
 	collectionIDs := make([]CollectionID, 0, len(mdc.collections))
-	primaryOpts := options.Collection().SetReadPreference(readpref.Primary())
+	// majority read concern so a rolled back version is never read
+	primaryOpts := options.Collection().
+		SetReadPreference(readpref.Primary()).
+		SetReadConcern(readconcern.Majority())
 
 	for i := uint32(0); i < numUsersColls; i++ {
 		collName := fmt.Sprintf("%s_%d", string(UsersCollectionID), i)

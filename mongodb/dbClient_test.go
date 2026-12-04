@@ -449,6 +449,49 @@ func TestMongoDBClient_GetWithVersion(t *testing.T) {
 		require.Equal(mt, []byte("value"), data)
 		require.Equal(mt, int64(7), version)
 	})
+	mt.Run("should read from the primary with majority read concern", func(mt *mtest.T) {
+		mt.Parallel()
+
+		mt.AddMockResponses(
+			mtest.CreateCursorResponse(1, "foo.bar", mtest.FirstBatch, bson.D{
+				{Key: "_id", Value: "key1"},
+				{Key: "value", Value: []byte("value")},
+				{Key: "version", Value: int64(3)},
+			}))
+
+		client, err := mongodb.NewClient(mt.Client, "dbName", 4, &testscommon.StatusMetricsStub{})
+		require.Nil(mt, err)
+
+		_, _, err = client.GetWithVersion(usersCollID, []byte("key1"))
+		require.Nil(mt, err)
+
+		event := mt.GetStartedEvent()
+		require.NotNil(mt, event)
+		require.Equal(mt, "find", event.CommandName)
+		level, err := event.Command.LookupErr("readConcern", "level")
+		require.Nil(mt, err)
+		require.Equal(mt, "majority", level.StringValue())
+	})
+	mt.Run("plain get should keep the default read concern", func(mt *mtest.T) {
+		mt.Parallel()
+
+		mt.AddMockResponses(
+			mtest.CreateCursorResponse(1, "foo.bar", mtest.FirstBatch, bson.D{
+				{Key: "_id", Value: "key1"},
+				{Key: "value", Value: []byte("value")},
+			}))
+
+		client, err := mongodb.NewClient(mt.Client, "dbName", 4, &testscommon.StatusMetricsStub{})
+		require.Nil(mt, err)
+
+		_, err = client.Get(usersCollID, []byte("key1"))
+		require.Nil(mt, err)
+
+		event := mt.GetStartedEvent()
+		require.NotNil(mt, event)
+		_, err = event.Command.LookupErr("readConcern", "level")
+		require.NotNil(mt, err)
+	})
 }
 
 func TestMongoDBClient_Insert(t *testing.T) {

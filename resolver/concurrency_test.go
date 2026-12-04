@@ -579,9 +579,10 @@ func TestServiceResolver_updateGuardianStateIfNeededConcurrentUpdates(t *testing
 		t.Parallel()
 
 		args := createMockArgs()
-		numPuts := 0
+		numGets, numPuts := 0, 0
 		args.RegisteredUsersDB = &testscommon.ShardedStorageWithIndexStub{
 			GetWithVersionCalled: func(key []byte) ([]byte, int64, error) {
+				numGets++
 				return marshalUserForTest(t, args, pendingFirstGuardianUser([]byte("otp1"))), 2, nil
 			},
 			PutIfVersionCalled: func(key, data []byte, expectedVersion int64) error {
@@ -594,6 +595,59 @@ func TestServiceResolver_updateGuardianStateIfNeededConcurrentUpdates(t *testing
 		err := resolver.updateGuardianStateIfNeeded(userAddress, pendingFirstGuardianUser([]byte("otp1")), 1, guardian)
 		assert.Equal(t, ErrVerificationConflict, err)
 		assert.Equal(t, maxConcurrentUpdateAttempts, numPuts)
+		assert.Equal(t, maxConcurrentUpdateAttempts, numGets)
+	})
+	t.Run("guardian made usable seen only in the last re-read should succeed", func(t *testing.T) {
+		t.Parallel()
+
+		args := createMockArgs()
+		usableUser := pendingFirstGuardianUser([]byte("otp1"))
+		usableUser.FirstGuardian.State = core.Usable
+		numGets, numPuts := 0, 0
+		args.RegisteredUsersDB = &testscommon.ShardedStorageWithIndexStub{
+			GetWithVersionCalled: func(key []byte) ([]byte, int64, error) {
+				numGets++
+				if numGets == maxConcurrentUpdateAttempts {
+					return marshalUserForTest(t, args, usableUser), int64(numGets + 1), nil
+				}
+				return marshalUserForTest(t, args, pendingFirstGuardianUser([]byte("otp1"))), int64(numGets + 1), nil
+			},
+			PutIfVersionCalled: func(key, data []byte, expectedVersion int64) error {
+				numPuts++
+				return storage.ErrVersionMismatch
+			},
+		}
+
+		resolver, _ := NewServiceResolver(args)
+		err := resolver.updateGuardianStateIfNeeded(userAddress, pendingFirstGuardianUser([]byte("otp1")), 1, guardian)
+		assert.Nil(t, err)
+		assert.Equal(t, maxConcurrentUpdateAttempts, numPuts)
+		assert.Equal(t, maxConcurrentUpdateAttempts, numGets)
+	})
+	t.Run("otp rotation seen only in the last re-read should return ErrGuardianOTPChanged", func(t *testing.T) {
+		t.Parallel()
+
+		args := createMockArgs()
+		numGets, numPuts := 0, 0
+		args.RegisteredUsersDB = &testscommon.ShardedStorageWithIndexStub{
+			GetWithVersionCalled: func(key []byte) ([]byte, int64, error) {
+				numGets++
+				if numGets == maxConcurrentUpdateAttempts {
+					return marshalUserForTest(t, args, pendingFirstGuardianUser([]byte("otp new"))), int64(numGets + 1), nil
+				}
+				return marshalUserForTest(t, args, pendingFirstGuardianUser([]byte("otp1"))), int64(numGets + 1), nil
+			},
+			PutIfVersionCalled: func(key, data []byte, expectedVersion int64) error {
+				numPuts++
+				return storage.ErrVersionMismatch
+			},
+		}
+
+		resolver, _ := NewServiceResolver(args)
+		err := resolver.updateGuardianStateIfNeeded(userAddress, pendingFirstGuardianUser([]byte("otp1")), 1, guardian)
+		assert.Equal(t, ErrGuardianOTPChanged, err)
+		assert.Equal(t, maxConcurrentUpdateAttempts, numPuts)
+		assert.Equal(t, maxConcurrentUpdateAttempts, numGets)
 	})
 }
 
