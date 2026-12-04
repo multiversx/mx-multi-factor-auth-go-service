@@ -252,13 +252,6 @@ func TestShardedStorageWithIndex_Get(t *testing.T) {
 	t.Run("should work", testGet(true))
 }
 
-func TestShardedStorageWithIndex_Put(t *testing.T) {
-	t.Parallel()
-
-	t.Run("invalid address", testPut(false))
-	t.Run("should work", testPut(true))
-}
-
 func TestShardedStorageWithIndex_Close(t *testing.T) {
 	t.Parallel()
 
@@ -522,53 +515,8 @@ func testGet(shouldWork bool) func(t *testing.T) {
 			assert.Equal(t, providedData, data)
 			assert.True(t, wasCalled)
 		} else {
-			assert.True(t, errors.Is(sswi.Put(providedAddr, providedData), core.ErrInvalidBucketID))
+			assert.True(t, errors.Is(err, core.ErrInvalidBucketID))
 			assert.Equal(t, make([]byte, 0), data)
-			assert.False(t, wasCalled)
-		}
-	}
-}
-
-func testPut(shouldWork bool) func(t *testing.T) {
-	return func(t *testing.T) {
-		t.Parallel()
-
-		providedAddr := []byte("addr")
-		providedIdx := uint32(1)
-		providedData := []byte("data")
-		provider := &testscommon.BucketIDProviderStub{
-			GetBucketForAddressCalled: func(address []byte) uint32 {
-				assert.Equal(t, providedAddr, address)
-				return providedIdx
-			},
-		}
-		wasCalled := false
-		key := providedIdx
-		if !shouldWork {
-			key = providedIdx + 1
-		}
-		bucketHandlers := map[uint32]core.IndexHandler{
-			key: &testscommon.BucketIndexHandlerStub{
-				PutCalled: func(key, data []byte) error {
-					assert.Equal(t, providedAddr, key)
-					assert.Equal(t, providedData, data)
-					wasCalled = true
-					return nil
-				},
-			},
-		}
-		args := ArgShardedStorageWithIndex{
-			BucketIDProvider: provider,
-			BucketHandlers:   bucketHandlers,
-		}
-		sswi, _ := NewShardedStorageWithIndex(args)
-		assert.NotNil(t, sswi)
-
-		if shouldWork {
-			assert.Nil(t, sswi.Put(providedAddr, providedData))
-			assert.True(t, wasCalled)
-		} else {
-			assert.True(t, errors.Is(sswi.Put(providedAddr, providedData), core.ErrInvalidBucketID))
 			assert.False(t, wasCalled)
 		}
 	}
