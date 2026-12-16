@@ -544,7 +544,7 @@ func TestServiceResolver_GetGuardianAddress(t *testing.T) {
 		expectedDbGetErr := storage.ErrKeyNotFound
 		args := createMockArgs()
 		args.RegisteredUsersDB = &testscommon.ShardedStorageWithIndexStub{
-			PutCalled: func(key, data []byte) error {
+			InsertCalled: func(key, data []byte) error {
 				return errExpected
 			},
 
@@ -577,7 +577,7 @@ func TestServiceResolver_GetGuardianAddress(t *testing.T) {
 			GetCalled: func(key []byte) ([]byte, error) {
 				return nil, expectedDbGetErr
 			},
-			PutCalled: func(key, data []byte) error {
+			InsertCalled: func(key, data []byte) error {
 				return errExpected
 			},
 		}
@@ -842,7 +842,7 @@ func TestServiceResolver_GetGuardianAddress(t *testing.T) {
 				require.Nil(t, err)
 				return args.UserDataMarshaller.Marshal(encryptedUser)
 			},
-			PutCalled: func(key, data []byte) error {
+			PutIfVersionCalled: func(key, data []byte, _ int64) error {
 				return errExpected
 			},
 		}
@@ -1875,8 +1875,8 @@ func TestServiceResolver_VerifyCode(t *testing.T) {
 				require.Nil(t, err)
 				return args.UserDataMarshaller.Marshal(encryptedUser)
 			},
-			PutCalled: func(key, data []byte) error {
-				require.Error(t, errors.New("should not have been called"))
+			PutIfVersionCalled: func(key, data []byte, _ int64) error {
+				require.Fail(t, "should not have been called")
 				return nil
 			},
 		}
@@ -1913,8 +1913,8 @@ func TestServiceResolver_VerifyCode(t *testing.T) {
 				require.Nil(t, err)
 				return args.UserDataMarshaller.Marshal(encryptedUser)
 			},
-			PutCalled: func(key, data []byte) error {
-				require.Error(t, errors.New("should not have been called"))
+			PutIfVersionCalled: func(key, data []byte, _ int64) error {
+				require.Fail(t, "should not have been called")
 				return nil
 			},
 		}
@@ -1950,8 +1950,8 @@ func TestServiceResolver_VerifyCode(t *testing.T) {
 				require.Nil(t, err)
 				return args.UserDataMarshaller.Marshal(encryptedUser)
 			},
-			PutCalled: func(key, data []byte) error {
-				require.Error(t, errors.New("should not have been called"))
+			PutIfVersionCalled: func(key, data []byte, _ int64) error {
+				require.Fail(t, "should not have been called")
 				return nil
 			},
 		}
@@ -2025,8 +2025,8 @@ func TestServiceResolver_VerifyCode(t *testing.T) {
 				require.Nil(t, err)
 				return args.UserDataMarshaller.Marshal(encryptedUser)
 			},
-			PutCalled: func(key, data []byte) error {
-				require.Error(t, errors.New("should not have been called"))
+			PutIfVersionCalled: func(key, data []byte, _ int64) error {
+				require.Fail(t, "should not have been called")
 				return nil
 			},
 		}
@@ -2044,19 +2044,21 @@ func TestServiceResolver_VerifyCode(t *testing.T) {
 		providedUserInfoCopy := *providedUserInfo
 		providedUserInfoCopy.FirstGuardian.State = core.NotUsable
 		args := createMockArgs()
+		saveCalled := false
 		args.RegisteredUsersDB = &testscommon.ShardedStorageWithIndexStub{
 			GetCalled: func(key []byte) ([]byte, error) {
 				encryptedUser, err := args.UserEncryptor.EncryptUserInfo(&providedUserInfoCopy)
 				require.Nil(t, err)
 				return args.UserDataMarshaller.Marshal(encryptedUser)
 			},
-			PutCalled: func(key, data []byte) error {
-				require.Error(t, errors.New("should not have been called"))
+			PutIfVersionCalled: func(key, data []byte, _ int64) error {
+				saveCalled = true
 				return errExpected
 			},
 		}
 		userAddress, _ := sdkData.NewAddressFromBech32String(usrAddr)
 		checkVerifyCodeResults(t, args, userAddress, providedRequest, errExpected)
+		require.True(t, saveCalled)
 	})
 	t.Run("should work for first guardian", func(t *testing.T) {
 		t.Parallel()
@@ -2064,15 +2066,15 @@ func TestServiceResolver_VerifyCode(t *testing.T) {
 		providedUserInfoCopy := *providedUserInfo
 		providedUserInfoCopy.FirstGuardian.State = core.NotUsable
 		args := createMockArgs()
-		putCalled := false
+		saveCalled := false
 		args.RegisteredUsersDB = &testscommon.ShardedStorageWithIndexStub{
 			GetCalled: func(key []byte) ([]byte, error) {
 				encryptedUser, err := args.UserEncryptor.EncryptUserInfo(&providedUserInfoCopy)
 				require.Nil(t, err)
 				return args.UserDataMarshaller.Marshal(encryptedUser)
 			},
-			PutCalled: func(key, data []byte) error {
-				putCalled = true
+			PutIfVersionCalled: func(key, data []byte, _ int64) error {
+				saveCalled = true
 				return nil
 			},
 		}
@@ -2101,7 +2103,7 @@ func TestServiceResolver_VerifyCode(t *testing.T) {
 		userAddress, _ := sdkData.NewAddressFromBech32String(usrAddr)
 		checkVerifyCodeResults(t, args, userAddress, providedRequest, nil)
 		require.Equal(t, 2, numCalled)
-		require.True(t, putCalled)
+		require.True(t, saveCalled)
 	})
 	t.Run("should work for second guardian", func(t *testing.T) {
 		t.Parallel()
@@ -2109,15 +2111,15 @@ func TestServiceResolver_VerifyCode(t *testing.T) {
 		providedUserInfoCopy := *providedUserInfo
 		providedUserInfoCopy.SecondGuardian.State = core.NotUsable
 		args := createMockArgs()
-		putCalled := false
+		saveCalled := false
 		args.RegisteredUsersDB = &testscommon.ShardedStorageWithIndexStub{
 			GetCalled: func(key []byte) ([]byte, error) {
 				encryptedUser, err := args.UserEncryptor.EncryptUserInfo(&providedUserInfoCopy)
 				require.Nil(t, err)
 				return args.UserDataMarshaller.Marshal(encryptedUser)
 			},
-			PutCalled: func(key, data []byte) error {
-				putCalled = true
+			PutIfVersionCalled: func(key, data []byte, _ int64) error {
+				saveCalled = true
 				return nil
 			},
 		}
@@ -2146,7 +2148,7 @@ func TestServiceResolver_VerifyCode(t *testing.T) {
 		userAddress, _ := sdkData.NewAddressFromBech32String(usrAddr)
 		checkVerifyCodeResults(t, args, userAddress, providedRequest, nil)
 		require.Equal(t, 2, numCalls)
-		require.True(t, putCalled)
+		require.True(t, saveCalled)
 	})
 }
 
@@ -3420,7 +3422,7 @@ func TestPutGet(t *testing.T) {
 	args := createMockArgs()
 	localCacher := make(map[string][]byte)
 	args.RegisteredUsersDB = &testscommon.ShardedStorageWithIndexStub{
-		PutCalled: func(key, data []byte) error {
+		InsertCalled: func(key, data []byte) error {
 			localCacher[string(key)] = data
 			return nil
 		},
@@ -3447,7 +3449,7 @@ func TestPutGet(t *testing.T) {
 		FirstGuardian:  firstGuardian1,
 		SecondGuardian: secondGuardian1,
 	}
-	err := resolver.marshalAndSaveEncrypted(addr1.AddressBytes(), providedUserInfo1)
+	err := resolver.marshalAndInsertEncrypted(addr1.AddressBytes(), providedUserInfo1)
 	assert.Nil(t, err)
 	assert.Equal(t, 1, len(localCacher))
 
@@ -3467,7 +3469,7 @@ func TestPutGet(t *testing.T) {
 		SecondGuardian: secondGuardian2,
 	}
 
-	err = resolver.marshalAndSaveEncrypted(addr2.AddressBytes(), providedUserInfo2)
+	err = resolver.marshalAndInsertEncrypted(addr2.AddressBytes(), providedUserInfo2)
 	assert.Nil(t, err)
 	assert.Equal(t, 2, len(localCacher))
 
