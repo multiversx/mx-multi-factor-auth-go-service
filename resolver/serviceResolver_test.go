@@ -2409,9 +2409,14 @@ func TestServiceResolver_SignTransaction(t *testing.T) {
 		args := createMockArgs()
 		args.RegisteredUsersDB = &testscommon.ShardedStorageWithIndexStub{
 			GetCalled: func(key []byte) ([]byte, error) {
+				require.Fail(t, "should read from primary")
+				return nil, nil
+			},
+			GetWithVersionCalled: func(key []byte) ([]byte, int64, error) {
 				encryptedUser, err := args.UserEncryptor.EncryptUserInfo(providedUserInfo)
 				require.Nil(t, err)
-				return args.UserDataMarshaller.Marshal(encryptedUser)
+				data, err := args.UserDataMarshaller.Marshal(encryptedUser)
+				return data, 1, err
 			},
 		}
 		const providedGuardianSignature = "provided signature"
@@ -2666,9 +2671,14 @@ func TestServiceResolver_SignMessage(t *testing.T) {
 		args := createMockArgs()
 		args.RegisteredUsersDB = &testscommon.ShardedStorageWithIndexStub{
 			GetCalled: func(key []byte) ([]byte, error) {
+				require.Fail(t, "should read from primary")
+				return nil, nil
+			},
+			GetWithVersionCalled: func(key []byte) ([]byte, int64, error) {
 				encryptedUser, err := args.UserEncryptor.EncryptUserInfo(providedUserInfo)
 				require.Nil(t, err)
-				return args.UserDataMarshaller.Marshal(encryptedUser)
+				data, err := args.UserDataMarshaller.Marshal(encryptedUser)
+				return data, 1, err
 			},
 		}
 		args.CryptoComponentsHolderFactory = &testscommon.CryptoComponentsHolderFactoryStub{
@@ -2734,9 +2744,14 @@ func TestServiceResolver_CheckGuardianAndVerifyCode(t *testing.T) {
 		args := createMockArgs()
 		args.RegisteredUsersDB = &testscommon.ShardedStorageWithIndexStub{
 			GetCalled: func(key []byte) ([]byte, error) {
+				require.Fail(t, "should read from primary")
+				return nil, nil
+			},
+			GetWithVersionCalled: func(key []byte) ([]byte, int64, error) {
 				encryptedUser, err := args.UserEncryptor.EncryptUserInfo(&providedUserInfoCopy)
 				require.Nil(t, err)
-				return args.UserDataMarshaller.Marshal(encryptedUser)
+				data, err := args.UserDataMarshaller.Marshal(encryptedUser)
+				return data, 1, err
 			},
 		}
 		args.HttpClientWrapper = &testscommon.HttpClientWrapperStub{GetGuardianDataCalled: func(ctx context.Context, address string) (*api.GuardianData, error) {
@@ -2818,15 +2833,15 @@ func TestServiceResolver_CheckGuardianAndVerifyCode(t *testing.T) {
 		testCheckGuardianAndVerifyCode(t, args, providedRequestCopy, errExpected)
 	})
 
-	t.Run("should err from getUserInfo", func(t *testing.T) {
+	t.Run("should err from getUserInfoWithVersion", func(t *testing.T) {
 		t.Parallel()
 
 		providedRequestCopy := providedRequest
 		args := createMockArgs()
 
 		args.RegisteredUsersDB = &testscommon.ShardedStorageWithIndexStub{
-			GetCalled: func(key []byte) ([]byte, error) {
-				return nil, errExpected
+			GetWithVersionCalled: func(key []byte) ([]byte, int64, error) {
+				return nil, 0, errExpected
 			},
 		}
 
@@ -3301,9 +3316,14 @@ func TestServiceResolver_SignMultipleTransactions(t *testing.T) {
 		args := createMockArgs()
 		args.RegisteredUsersDB = &testscommon.ShardedStorageWithIndexStub{
 			GetCalled: func(key []byte) ([]byte, error) {
+				require.Fail(t, "should read from primary")
+				return nil, nil
+			},
+			GetWithVersionCalled: func(key []byte) ([]byte, int64, error) {
 				encryptedUser, err := args.UserEncryptor.EncryptUserInfo(providedUserInfo)
 				require.Nil(t, err)
-				return args.UserDataMarshaller.Marshal(encryptedUser)
+				data, err := args.UserDataMarshaller.Marshal(encryptedUser)
+				return data, 1, err
 			},
 		}
 		providedGuardianSignature := "provided signature"
@@ -3473,13 +3493,13 @@ func TestPutGet(t *testing.T) {
 	assert.Nil(t, err)
 	assert.Equal(t, 2, len(localCacher))
 
-	userInfo, err := resolver.getUserInfo(addr1.AddressBytes())
+	userInfo, _, err := resolver.getUserInfoWithVersion(addr1.AddressBytes())
 	assert.Nil(t, err)
 	assert.Equal(t, providedUserInfo1.Index, userInfo.Index)
 	assert.Equal(t, providedUserInfo1.FirstGuardian, userInfo.FirstGuardian)
 	assert.Equal(t, providedUserInfo1.SecondGuardian, userInfo.SecondGuardian)
 
-	userInfo, err = resolver.getUserInfo(addr2.AddressBytes())
+	userInfo, _, err = resolver.getUserInfoWithVersion(addr2.AddressBytes())
 	assert.Nil(t, err)
 	assert.Equal(t, providedUserInfo2.Index, userInfo.Index)
 	assert.Equal(t, providedUserInfo2.FirstGuardian, userInfo.FirstGuardian)

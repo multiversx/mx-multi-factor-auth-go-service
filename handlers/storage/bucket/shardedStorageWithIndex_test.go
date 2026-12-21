@@ -331,12 +331,12 @@ func TestShardedStorageWithIndex_Count(t *testing.T) {
 
 		bucketHandlers := map[uint32]core.IndexHandler{
 			0: &testscommon.BucketIndexHandlerStub{
-				GetLastIndexCalled: func() (uint32, error) {
+				CountCalled: func() (uint32, error) {
 					return uint32(100), nil
 				},
 			},
 			1: &testscommon.BucketIndexHandlerStub{
-				GetLastIndexCalled: func() (uint32, error) {
+				CountCalled: func() (uint32, error) {
 					return 0, errExpected
 				},
 			},
@@ -357,17 +357,17 @@ func TestShardedStorageWithIndex_Count(t *testing.T) {
 		providedLastIndex0, providedLastIndex1, providedLastIndex2 := uint32(100), uint32(200), uint32(300)
 		bucketHandlers := map[uint32]core.IndexHandler{
 			0: &testscommon.BucketIndexHandlerStub{
-				GetLastIndexCalled: func() (uint32, error) {
+				CountCalled: func() (uint32, error) {
 					return providedLastIndex0, nil
 				},
 			},
 			1: &testscommon.BucketIndexHandlerStub{
-				GetLastIndexCalled: func() (uint32, error) {
+				CountCalled: func() (uint32, error) {
 					return providedLastIndex1, nil
 				},
 			},
 			2: &testscommon.BucketIndexHandlerStub{
-				GetLastIndexCalled: func() (uint32, error) {
+				CountCalled: func() (uint32, error) {
 					return providedLastIndex2, nil
 				},
 			},

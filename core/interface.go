@@ -92,7 +92,7 @@ type IndexHandler interface {
 	Has(key []byte) error
 	Close() error
 	AllocateBucketIndex() (uint32, error)
-	GetLastIndex() (uint32, error)
+	Count() (uint32, error)
 	IsInterfaceNil() bool
 }
 

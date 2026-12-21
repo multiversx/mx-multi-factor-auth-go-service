@@ -128,62 +128,33 @@ func (rl *rateLimiter) rateLimit(ctx context.Context, key string, mode Mode) (*R
 	rl.mutStorer.Lock()
 	defer rl.mutStorer.Unlock()
 
-	expTime, err := rl.storer.ExpireTime(ctx, key)
-	if expTime == core.NoExpiryValue && err == nil {
+	limitPeriod, maxFailures := rl.getFailConfig(mode)
+	// only the security mode key is made persistent, by SetSecurityModeNoExpire
+	allowPersistent := mode == SecurityMode
+	totalRetries, ttl, err := rl.storer.IncrementWithExpire(ctx, key, limitPeriod, allowPersistent)
+	if err != nil {
+		return nil, err
+	}
+
+	if ttl == NoExpiryTTL {
 		return &RateLimiterResult{
 			Allowed:    false,
 			Remaining:  0,
 			ResetAfter: time.Duration(core.NoExpiryValue) * time.Second,
 		}, nil
-
 	}
 
-	totalRetries, err := rl.storer.Increment(ctx, key)
-	if err != nil {
-		return nil, err
-	}
-
-	firstTry := totalRetries == 1
-	if firstTry {
-		return rl.setAndGetLimiterFirstTimeResult(ctx, key, mode)
-	}
-
-	return rl.getLimiterResult(ctx, key, totalRetries, mode)
-}
-
-func (rl *rateLimiter) getLimiterResult(ctx context.Context, key string, totalRetries int64, mode Mode) (*RateLimiterResult, error) {
 	allowed := true
-	_, maxFailures := rl.getFailConfig(mode)
 	remaining := maxFailures - totalRetries
 	if totalRetries > maxFailures {
 		remaining = 0
 		allowed = false
 	}
 
-	expTime, err := rl.storer.ExpireTime(ctx, key)
-	if err != nil {
-		return nil, err
-	}
-
 	return &RateLimiterResult{
 		Allowed:    allowed,
 		Remaining:  int(remaining),
-		ResetAfter: expTime,
-	}, nil
-}
-
-func (rl *rateLimiter) setAndGetLimiterFirstTimeResult(ctx context.Context, key string, mode Mode) (*RateLimiterResult, error) {
-	limitPeriod, maxFailures := rl.getFailConfig(mode)
-
-	_, err := rl.storer.SetExpire(ctx, key, limitPeriod)
-	if err != nil {
-		return nil, err
-	}
-
-	return &RateLimiterResult{
-		Allowed:    true,
-		Remaining:  int(maxFailures - 1),
-		ResetAfter: limitPeriod,
+		ResetAfter: ttl,
 	}, nil
 }
 

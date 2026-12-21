@@ -16,6 +16,7 @@ type collCache struct {
 type mongoDBClientMock struct {
 	mut            sync.RWMutex
 	collections    map[mongodb.CollectionID]*collCache
+	indexes        map[string]uint32
 	collectionsIDs []mongodb.CollectionID
 }
 
@@ -34,6 +35,7 @@ func NewMongoDBClientMock(numCollections uint32) *mongoDBClientMock {
 
 	return &mongoDBClientMock{
 		collections:    collections,
+		indexes:        make(map[string]uint32),
 		collectionsIDs: collectionIDs,
 	}
 }
@@ -138,12 +140,39 @@ func (m *mongoDBClientMock) Remove(coll mongodb.CollectionID, key []byte) error 
 
 // GetIndex -
 func (m *mongoDBClientMock) GetIndex(coll mongodb.CollectionID, key []byte) (uint32, error) {
-	return 0, nil
+	m.mut.RLock()
+	defer m.mut.RUnlock()
+
+	return m.indexes[string(coll)+"/"+string(key)], nil
 }
 
 // IncrementIndex -
 func (m *mongoDBClientMock) IncrementIndex(coll mongodb.CollectionID, key []byte) (uint32, error) {
-	return 0, nil
+	m.mut.Lock()
+	defer m.mut.Unlock()
+
+	indexKey := string(coll) + "/" + string(key)
+	m.indexes[indexKey]++
+
+	return m.indexes[indexKey], nil
+}
+
+// CountEntries -
+func (m *mongoDBClientMock) CountEntries(coll mongodb.CollectionID, excludedKey []byte) (uint32, error) {
+	m.mut.RLock()
+	defer m.mut.RUnlock()
+
+	collection, ok := m.collections[coll]
+	if !ok {
+		return 0, mongodb.ErrCollectionNotFound
+	}
+
+	count := uint32(len(collection.cache))
+	if _, ok = collection.cache[string(excludedKey)]; ok {
+		count--
+	}
+
+	return count, nil
 }
 
 // PutIndexIfNotExists -

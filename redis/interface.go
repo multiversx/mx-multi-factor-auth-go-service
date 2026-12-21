@@ -30,14 +30,12 @@ type RateLimiter interface {
 
 // RedisStorer defines the behaviour of a redis storer component
 type RedisStorer interface {
-	Increment(ctx context.Context, key string) (int64, error)
+	IncrementWithExpire(ctx context.Context, key string, ttl time.Duration, allowPersistent bool) (int64, time.Duration, error)
 	Decrement(ctx context.Context, key string) (int64, error)
-	SetExpire(ctx context.Context, key string, ttl time.Duration) (bool, error)
 	SetExpireIfNotExists(ctx context.Context, key string, ttl time.Duration) (bool, error)
 	SetPersist(ctx context.Context, key string) (bool, error)
 	SetGreaterExpireTTL(ctx context.Context, key string, ttl time.Duration) (bool, error)
 	ResetCounterAndKeepTTL(ctx context.Context, key string) error
-	ExpireTime(ctx context.Context, key string) (time.Duration, error)
 	SetAllIfNoneExist(ctx context.Context, keys []string, ttl time.Duration) (bool, error)
 	IsConnected(ctx context.Context) bool
 	IsInterfaceNil() bool

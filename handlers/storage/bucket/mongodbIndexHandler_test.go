@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/multiversx/mx-multi-factor-auth-go-service/core"
+	"github.com/multiversx/mx-multi-factor-auth-go-service/handlers/storage"
 	"github.com/multiversx/mx-multi-factor-auth-go-service/mongodb"
 	"github.com/multiversx/mx-multi-factor-auth-go-service/testscommon"
 	"github.com/stretchr/testify/assert"
@@ -96,7 +97,7 @@ func TestMongoDBIndexHandler_Operations(t *testing.T) {
 			case 4:
 				assert.Nil(t, handler.Close())
 			case 5:
-				_, err := handler.GetLastIndex()
+				_, err := handler.Count()
 				assert.Nil(t, err)
 			default:
 				assert.Fail(t, "should not hit default")
@@ -105,4 +106,66 @@ func TestMongoDBIndexHandler_Operations(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
+}
+
+func TestMongoDBIndexHandler_Count(t *testing.T) {
+	t.Parallel()
+
+	providedColl := mongodb.CollectionID("coll")
+	wasCalled := false
+	client := &testscommon.MongoDBClientStub{
+		CountEntriesCalled: func(collID mongodb.CollectionID, excludedKey []byte) (uint32, error) {
+			wasCalled = true
+			assert.Equal(t, providedColl, collID)
+			assert.Equal(t, []byte(lastIndexKey), excludedKey)
+			return 7, nil
+		},
+	}
+	handler, err := NewMongoDBIndexHandler(client, providedColl)
+	assert.Nil(t, err)
+
+	count, err := handler.Count()
+	assert.Nil(t, err)
+	assert.Equal(t, uint32(7), count)
+	assert.True(t, wasCalled)
+}
+
+func TestShardedStorageWithIndex_CountIgnoresUnusedIndexes(t *testing.T) {
+	t.Parallel()
+
+	client := testscommon.NewMongoDBClientMock(1)
+	collID := client.GetAllCollectionsIDs()[0]
+	handler, err := NewMongoDBIndexHandler(client, collID)
+	assert.Nil(t, err)
+
+	sswi, err := NewShardedStorageWithIndex(ArgShardedStorageWithIndex{
+		BucketIDProvider: &testscommon.BucketIDProviderStub{},
+		BucketHandlers:   map[uint32]core.IndexHandler{0: handler},
+	})
+	assert.Nil(t, err)
+
+	// two instances register the same new address
+	firstAddr := []byte("first")
+	index1, err := sswi.AllocateIndex(firstAddr)
+	assert.Nil(t, err)
+	index2, err := sswi.AllocateIndex(firstAddr)
+	assert.Nil(t, err)
+	assert.NotEqual(t, index1, index2)
+
+	assert.Nil(t, sswi.Insert(firstAddr, []byte("data")))
+	assert.Equal(t, storage.ErrKeyAlreadyExists, sswi.Insert(firstAddr, []byte("data")))
+
+	count, err := sswi.Count()
+	assert.Nil(t, err)
+	assert.Equal(t, uint32(1), count)
+
+	secondAddr := []byte("second")
+	index3, err := sswi.AllocateIndex(secondAddr)
+	assert.Nil(t, err)
+	assert.NotContains(t, []uint32{index1, index2}, index3)
+	assert.Nil(t, sswi.Insert(secondAddr, []byte("data")))
+
+	count, err = sswi.Count()
+	assert.Nil(t, err)
+	assert.Equal(t, uint32(2), count)
 }

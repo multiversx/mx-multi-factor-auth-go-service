@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
+	redisClient "github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -125,12 +127,11 @@ func TestCheckAllowed(t *testing.T) {
 		t.Parallel()
 
 		args := createMockRateLimiterArgs()
-		redisClient := &testscommon.RedisClientStub{
-			IncrementCalled: func(ctx context.Context, key string) (int64, error) {
-				return 0, errExpected
+		args.Storer = &testscommon.RedisClientStub{
+			IncrementWithExpireCalled: func(ctx context.Context, key string, ttl time.Duration, allowPersistent bool) (int64, time.Duration, error) {
+				return 0, 0, errExpected
 			},
 		}
-		args.Storer = redisClient
 
 		rl, err := redis.NewRateLimiter(args)
 		require.Nil(t, err)
@@ -143,51 +144,35 @@ func TestCheckAllowed(t *testing.T) {
 		}
 	})
 
-	t.Run("returns err on storer set expire fail", func(t *testing.T) {
+	t.Run("should pass the mode period and allow persistence only in security mode", func(t *testing.T) {
 		t.Parallel()
 
 		args := createMockRateLimiterArgs()
-		redisClient := &testscommon.RedisClientStub{
-			IncrementCalled: func(ctx context.Context, key string) (int64, error) {
-				return 1, nil // first try
-			},
-			SetExpireCalled: func(ctx context.Context, key string, ttl time.Duration) (bool, error) {
-				return false, errExpected
+		type call struct {
+			ttl             time.Duration
+			allowPersistent bool
+		}
+		calls := make([]call, 0)
+		args.Storer = &testscommon.RedisClientStub{
+			IncrementWithExpireCalled: func(ctx context.Context, key string, ttl time.Duration, allowPersistent bool) (int64, time.Duration, error) {
+				calls = append(calls, call{ttl: ttl, allowPersistent: allowPersistent})
+				return 1, ttl, nil
 			},
 		}
-		args.Storer = redisClient
 
 		rl, err := redis.NewRateLimiter(args)
 		require.Nil(t, err)
 
-		modes := []redis.Mode{redis.NormalMode, redis.SecurityMode}
-		for _, mode := range modes {
-			res, err := rl.CheckAllowedAndIncreaseTrials("key", mode)
-			require.Equal(t, errExpected, err)
-			require.Nil(t, res)
-		}
-	})
-
-	t.Run("returns err on storer get expire fail", func(t *testing.T) {
-		t.Parallel()
-
-		args := createMockRateLimiterArgs()
-		redisClient := &testscommon.RedisClientStub{
-			ExpireTimeCalled: func(ctx context.Context, key string) (time.Duration, error) {
-				return 0, errExpected
-			},
-		}
-		args.Storer = redisClient
-
-		rl, err := redis.NewRateLimiter(args)
+		_, err = rl.CheckAllowedAndIncreaseTrials("key", redis.NormalMode)
+		require.Nil(t, err)
+		_, err = rl.CheckAllowedAndIncreaseTrials("key", redis.SecurityMode)
 		require.Nil(t, err)
 
-		modes := []redis.Mode{redis.NormalMode, redis.SecurityMode}
-		for _, mode := range modes {
-			res, err := rl.CheckAllowedAndIncreaseTrials("key", mode)
-			require.Equal(t, errExpected, err)
-			require.Nil(t, res)
+		expectedCalls := []call{
+			{ttl: rl.Period(redis.NormalMode), allowPersistent: false},
+			{ttl: rl.Period(redis.SecurityMode), allowPersistent: true},
 		}
+		require.Equal(t, expectedCalls, calls)
 	})
 
 	t.Run("should work on first try, when key was not previously set", func(t *testing.T) {
@@ -196,72 +181,49 @@ func TestCheckAllowed(t *testing.T) {
 		maxFailures := 3
 		maxDuration := 10
 
-		expRemaining := 2
-
 		args := createMockRateLimiterArgs()
 		args.FreezeFailureConfig.MaxFailures = int64(maxFailures)
 		args.FreezeFailureConfig.LimitPeriodInSec = uint64(maxDuration)
-
-		redisClient := &testscommon.RedisClientStub{
-			IncrementCalled: func(ctx context.Context, key string) (int64, error) {
-				return 1, nil
+		args.Storer = &testscommon.RedisClientStub{
+			IncrementWithExpireCalled: func(ctx context.Context, key string, ttl time.Duration, allowPersistent bool) (int64, time.Duration, error) {
+				return 1, ttl, nil
 			},
 		}
-		args.Storer = redisClient
 
 		rl, err := redis.NewRateLimiter(args)
 		require.Nil(t, err)
 
 		testData := []struct {
-			mode              redis.Mode
-			expectedRemaining int
+			mode               redis.Mode
+			expectedRemaining  int
+			expectedResetAfter time.Duration
 		}{
-			{redis.NormalMode, expRemaining},
-			{redis.SecurityMode, int(args.SecurityModeFailureConfig.MaxFailures) - 1},
+			{redis.NormalMode, maxFailures - 1, time.Duration(maxDuration) * time.Second},
+			{redis.SecurityMode, int(args.SecurityModeFailureConfig.MaxFailures) - 1, time.Duration(args.SecurityModeFailureConfig.LimitPeriodInSec) * time.Second},
 		}
 		for _, data := range testData {
 			res, err := rl.CheckAllowedAndIncreaseTrials("key", data.mode)
 			require.Nil(t, err)
 
-			require.Equal(t, true, res.Allowed)
+			require.True(t, res.Allowed)
 			require.Equal(t, data.expectedRemaining, res.Remaining)
+			require.Equal(t, data.expectedResetAfter, res.ResetAfter)
 		}
 	})
 
 	t.Run("should work on second try", func(t *testing.T) {
 		t.Parallel()
 
-		maxFailures := 3
-		maxDuration := 10
-
-		expRemaining := 1
 		expRetryAfter := time.Second * time.Duration(6)
 
 		args := createMockRateLimiterArgs()
-		args.FreezeFailureConfig.MaxFailures = int64(maxFailures)
-		args.FreezeFailureConfig.LimitPeriodInSec = uint64(maxDuration)
-
-		wasSetExpireCalled := false
-		wasExpireTimeCalled := false
-		wasSetExpireIfNotExistsCalled := false
-		redisClient := &testscommon.RedisClientStub{
-			IncrementCalled: func(ctx context.Context, key string) (int64, error) {
-				return 2, nil
-			},
-			SetExpireCalled: func(ctx context.Context, key string, ttl time.Duration) (bool, error) {
-				wasSetExpireCalled = true
-				return true, nil
-			},
-			SetExpireIfNotExistsCalled: func(ctx context.Context, key string, ttl time.Duration) (bool, error) {
-				wasSetExpireIfNotExistsCalled = true
-				return true, nil
-			},
-			ExpireTimeCalled: func(ctx context.Context, key string) (time.Duration, error) {
-				wasExpireTimeCalled = true
-				return expRetryAfter, nil
+		args.FreezeFailureConfig.MaxFailures = 3
+		args.FreezeFailureConfig.LimitPeriodInSec = 10
+		args.Storer = &testscommon.RedisClientStub{
+			IncrementWithExpireCalled: func(ctx context.Context, key string, ttl time.Duration, allowPersistent bool) (int64, time.Duration, error) {
+				return 2, expRetryAfter, nil
 			},
 		}
-		args.Storer = redisClient
 
 		rl, err := redis.NewRateLimiter(args)
 		require.Nil(t, err)
@@ -269,63 +231,68 @@ func TestCheckAllowed(t *testing.T) {
 		res, err := rl.CheckAllowedAndIncreaseTrials("key", redis.NormalMode)
 		require.Nil(t, err)
 
-		require.Equal(t, true, res.Allowed)
-		require.Equal(t, expRemaining, res.Remaining)
+		require.True(t, res.Allowed)
+		require.Equal(t, 1, res.Remaining)
 		require.Equal(t, expRetryAfter, res.ResetAfter)
-		require.True(t, wasExpireTimeCalled)
-		require.False(t, wasSetExpireCalled)
-		require.False(t, wasSetExpireIfNotExistsCalled)
+	})
+
+	t.Run("should block on persistent security mode", func(t *testing.T) {
+		t.Parallel()
+
+		args := createMockRateLimiterArgs()
+		args.Storer = &testscommon.RedisClientStub{
+			IncrementWithExpireCalled: func(ctx context.Context, key string, ttl time.Duration, allowPersistent bool) (int64, time.Duration, error) {
+				return 0, redis.NoExpiryTTL, nil
+			},
+		}
+
+		rl, err := redis.NewRateLimiter(args)
+		require.Nil(t, err)
+
+		res, err := rl.CheckAllowedAndIncreaseTrials("key", redis.SecurityMode)
+		require.Nil(t, err)
+
+		require.False(t, res.Allowed)
+		require.Equal(t, 0, res.Remaining)
+		require.Equal(t, time.Duration(core.NoExpiryValue)*time.Second, res.ResetAfter)
 	})
 
 	t.Run("should block on exceeded trials", func(t *testing.T) {
 		t.Parallel()
 
 		maxFailures := 3
-		maxDuration := 9
 		securityModeMaxFailures := 100
-		securityModeMaxDuration := 86400
 
 		args := createMockRateLimiterArgs()
 		args.FreezeFailureConfig.MaxFailures = int64(maxFailures)
-		args.FreezeFailureConfig.LimitPeriodInSec = uint64(maxDuration)
+		args.FreezeFailureConfig.LimitPeriodInSec = 9
 		args.SecurityModeFailureConfig.MaxFailures = int64(securityModeMaxFailures)
-		args.SecurityModeFailureConfig.LimitPeriodInSec = uint64(securityModeMaxDuration)
+		args.SecurityModeFailureConfig.LimitPeriodInSec = 86400
 		normalModeKey := "key"
 		secureModeKey := "secureModeKey"
 
 		testData := []struct {
 			mode               redis.Mode
 			key                string
-			expectedRemaining  int
 			expectedResetAfter time.Duration
 		}{
-			{redis.NormalMode, normalModeKey, 0, time.Second * time.Duration(args.FreezeFailureConfig.LimitPeriodInSec)},
-			{redis.SecurityMode, secureModeKey, 0, time.Second * time.Duration(args.SecurityModeFailureConfig.LimitPeriodInSec)},
+			{redis.NormalMode, normalModeKey, time.Second * time.Duration(args.FreezeFailureConfig.LimitPeriodInSec)},
+			{redis.SecurityMode, secureModeKey, time.Second * time.Duration(args.SecurityModeFailureConfig.LimitPeriodInSec)},
 		}
 
 		unexpectedErr := errors.New("unexpected error")
-		redisClient := &testscommon.RedisClientStub{
-			IncrementCalled: func(ctx context.Context, key string) (int64, error) {
+		args.Storer = &testscommon.RedisClientStub{
+			IncrementWithExpireCalled: func(ctx context.Context, key string, ttl time.Duration, allowPersistent bool) (int64, time.Duration, error) {
 				switch key {
 				case normalModeKey:
-					return int64(maxFailures) + 1, nil
+					return int64(maxFailures) + 1, ttl, nil
 				case secureModeKey:
-					return int64(securityModeMaxFailures) + 1, nil
+					return int64(securityModeMaxFailures) + 1, ttl, nil
 				}
 
-				return 0, unexpectedErr
-			},
-			ExpireTimeCalled: func(ctx context.Context, key string) (time.Duration, error) {
-				switch key {
-				case normalModeKey:
-					return time.Second * time.Duration(args.FreezeFailureConfig.LimitPeriodInSec), nil
-				case secureModeKey:
-					return time.Second * time.Duration(args.SecurityModeFailureConfig.LimitPeriodInSec), nil
-				}
-				return 0, unexpectedErr
+				return 0, 0, unexpectedErr
 			},
 		}
-		args.Storer = redisClient
 
 		rl, err := redis.NewRateLimiter(args)
 		require.Nil(t, err)
@@ -334,8 +301,8 @@ func TestCheckAllowed(t *testing.T) {
 			res, err := rl.CheckAllowedAndIncreaseTrials(data.key, data.mode)
 			require.Nil(t, err)
 
-			require.Equal(t, false, res.Allowed)
-			require.Equal(t, data.expectedRemaining, res.Remaining)
+			require.False(t, res.Allowed)
+			require.Equal(t, 0, res.Remaining)
 			require.Equal(t, data.expectedResetAfter, res.ResetAfter)
 		}
 	})
@@ -433,11 +400,7 @@ func TestUnsetSecurityModeNoExpire(t *testing.T) {
 		t.Parallel()
 		args := createMockRateLimiterArgs()
 
-		redisClient := &testscommon.RedisClientStub{
-			ExpireTimeCalled: func(ctx context.Context, key string) (time.Duration, error) {
-				return 0, nil
-			},
-		}
+		redisClient := &testscommon.RedisClientStub{}
 		args.Storer = redisClient
 
 		rl, err := redis.NewRateLimiter(args)
@@ -451,11 +414,7 @@ func TestUnsetSecurityModeNoExpire(t *testing.T) {
 		t.Parallel()
 		args := createMockRateLimiterArgs()
 
-		redisClient := &testscommon.RedisClientStub{
-			ExpireTimeCalled: func(ctx context.Context, key string) (time.Duration, error) {
-				return 0, redis.ErrKeyNotExists
-			},
-		}
+		redisClient := &testscommon.RedisClientStub{}
 		args.Storer = redisClient
 
 		rl, err := redis.NewRateLimiter(args)
@@ -470,9 +429,6 @@ func TestUnsetSecurityModeNoExpire(t *testing.T) {
 		args := createMockRateLimiterArgs()
 
 		redisClient := &testscommon.RedisClientStub{
-			ExpireTimeCalled: func(ctx context.Context, key string) (time.Duration, error) {
-				return 0, redis.ErrNoExpirationTimeForKey
-			},
 			SetExpireIfNotExistsCalled: func(ctx context.Context, key string, ttl time.Duration) (bool, error) {
 				return false, errExpected
 			},
@@ -491,9 +447,6 @@ func TestUnsetSecurityModeNoExpire(t *testing.T) {
 		args := createMockRateLimiterArgs()
 
 		redisClient := &testscommon.RedisClientStub{
-			ExpireTimeCalled: func(ctx context.Context, key string) (time.Duration, error) {
-				return 0, errExpected
-			},
 			SetExpireIfNotExistsCalled: func(ctx context.Context, key string, ttl time.Duration) (bool, error) {
 				return false, errExpected
 			},
@@ -650,46 +603,21 @@ func TestConcurrentOperationsShouldWork(t *testing.T) {
 
 	args := createMockRateLimiterArgs()
 	args.Storer = &testscommon.RedisClientStub{
-		IncrementCalled: func(ctx context.Context, key string) (int64, error) {
+		IncrementWithExpireCalled: func(ctx context.Context, key string, ttl time.Duration, allowPersistent bool) (int64, time.Duration, error) {
 			mutLocalCache.Lock()
 			defer mutLocalCache.Unlock()
 			entry, has := localCache[key]
 			if !has {
-				entry = &cacheEntry{
-					value: 0,
-					ttl:   0,
-				}
+				entry = &cacheEntry{}
 				localCache[key] = entry
 			}
 
 			entry.value++
-
-			return 1, nil
-		},
-		SetExpireCalled: func(ctx context.Context, key string, ttl time.Duration) (bool, error) {
-			mutLocalCache.Lock()
-			defer mutLocalCache.Unlock()
-			entry, has := localCache[key]
-			if has {
-				if entry.ttl != 0 {
-					return false, nil
-				}
-
+			if entry.value == 1 {
 				entry.ttl = ttl
-				return true, nil
 			}
 
-			return false, errors.New("missing key")
-		},
-		ExpireTimeCalled: func(ctx context.Context, key string) (time.Duration, error) {
-			mutLocalCache.RLock()
-			entry, has := localCache[key]
-			mutLocalCache.RUnlock()
-			if !has {
-				return 0, errors.New("missing key")
-			}
-
-			return entry.ttl, nil
+			return entry.value, entry.ttl, nil
 		},
 		ResetCounterAndKeepTTLCalled: func(ctx context.Context, key string) error {
 			mutLocalCache.Lock()
@@ -739,4 +667,107 @@ func TestConcurrentOperationsShouldWork(t *testing.T) {
 	}
 
 	wg.Wait()
+}
+
+func createRateLimiterOnServer(t *testing.T, server *miniredis.Miniredis) redis.RateLimiter {
+	rcw, err := redis.NewRedisClientWrapper(redisClient.NewClient(&redisClient.Options{Addr: server.Addr()}))
+	require.Nil(t, err)
+
+	args := createMockRateLimiterArgs()
+	args.FreezeFailureConfig = redis.FailureConfig{MaxFailures: 3, LimitPeriodInSec: 60}
+	args.SecurityModeFailureConfig = redis.FailureConfig{MaxFailures: 100, LimitPeriodInSec: 3600}
+	args.Storer = rcw
+	rl, err := redis.NewRateLimiter(args)
+	require.Nil(t, err)
+
+	return rl
+}
+
+func TestRateLimiter_CountersAlwaysExpire(t *testing.T) {
+	t.Parallel()
+
+	key := "account:ip"
+	t.Run("reset after the window expired should not leave a persistent counter", func(t *testing.T) {
+		t.Parallel()
+
+		server := miniredis.RunT(t)
+		rl := createRateLimiterOnServer(t, server)
+
+		res, err := rl.CheckAllowedAndIncreaseTrials(key, redis.NormalMode)
+		require.Nil(t, err)
+		require.True(t, res.Allowed)
+
+		server.FastForward(rl.Period(redis.NormalMode))
+		require.Nil(t, rl.Reset(key))
+		require.False(t, server.Exists(key))
+
+		res, err = rl.CheckAllowedAndIncreaseTrials(key, redis.NormalMode)
+		require.Nil(t, err)
+		require.True(t, res.Allowed)
+		require.Equal(t, rl.Period(redis.NormalMode), server.TTL(key))
+	})
+	t.Run("counter left without ttl should get a new window in normal mode", func(t *testing.T) {
+		t.Parallel()
+
+		server := miniredis.RunT(t)
+		rl := createRateLimiterOnServer(t, server)
+		// left by an older version interrupted between INCR and EXPIRE
+		require.Nil(t, server.Set(key, "1"))
+
+		res, err := rl.CheckAllowedAndIncreaseTrials(key, redis.NormalMode)
+		require.Nil(t, err)
+		require.True(t, res.Allowed)
+		require.Equal(t, 1, res.Remaining)
+		require.Equal(t, rl.Period(redis.NormalMode), server.TTL(key))
+	})
+	t.Run("concurrent first attempts from two instances should leave a counter with ttl", func(t *testing.T) {
+		t.Parallel()
+
+		server := miniredis.RunT(t)
+		instances := []redis.RateLimiter{createRateLimiterOnServer(t, server), createRateLimiterOnServer(t, server)}
+
+		numCalls := 20
+		wg := sync.WaitGroup{}
+		wg.Add(numCalls)
+		for i := 0; i < numCalls; i++ {
+			go func(idx int) {
+				defer wg.Done()
+				res, errCheck := instances[idx%2].CheckAllowedAndIncreaseTrials(key, redis.NormalMode)
+				assert.Nil(t, errCheck)
+				assert.NotEqual(t, time.Duration(core.NoExpiryValue)*time.Second, res.ResetAfter)
+			}(i)
+		}
+		wg.Wait()
+
+		value, _ := server.Get(key)
+		require.Equal(t, "20", value)
+		require.Equal(t, instances[0].Period(redis.NormalMode), server.TTL(key))
+	})
+	t.Run("persistent security mode should survive concurrent checks until unset", func(t *testing.T) {
+		t.Parallel()
+
+		server := miniredis.RunT(t)
+		instances := []redis.RateLimiter{createRateLimiterOnServer(t, server), createRateLimiterOnServer(t, server)}
+		account := "account"
+
+		_, err := instances[0].CheckAllowedAndIncreaseTrials(account, redis.SecurityMode)
+		require.Nil(t, err)
+		require.Nil(t, instances[0].SetSecurityModeNoExpire(account))
+
+		wg := sync.WaitGroup{}
+		wg.Add(10)
+		for i := 0; i < 10; i++ {
+			go func(idx int) {
+				defer wg.Done()
+				res, errCheck := instances[idx%2].CheckAllowedAndIncreaseTrials(account, redis.SecurityMode)
+				assert.Nil(t, errCheck)
+				assert.False(t, res.Allowed)
+			}(i)
+		}
+		wg.Wait()
+		require.Equal(t, time.Duration(0), server.TTL(account))
+
+		require.Nil(t, instances[1].UnsetSecurityModeNoExpire(account))
+		require.Equal(t, instances[1].Period(redis.SecurityMode), server.TTL(account))
+	})
 }

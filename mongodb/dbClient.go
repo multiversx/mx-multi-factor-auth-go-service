@@ -32,6 +32,7 @@ const (
 	delMetricLabel      = "DeleteOne"
 	findMetricLabel     = "FindOne"
 	incMetricLabel      = "Increment"
+	countMetricLabel    = "EstimatedCount"
 
 	findPrimaryMetricLabel       = "FindOnePrimary"
 	insertMetricLabel            = "InsertOne"
@@ -363,6 +364,36 @@ func (mdc *mongodbClient) IncrementIndex(collID CollectionID, key []byte) (uint3
 	log.Trace("IncrementIndex", "collID", coll.Name(), "key", string(key), "value", entry.Value)
 
 	return entry.Value, nil
+}
+
+// CountEntries returns the estimated number of entries in the collection, not counting the excluded key
+func (mdc *mongodbClient) CountEntries(collID CollectionID, excludedKey []byte) (uint32, error) {
+	coll, ok := mdc.collections[collID]
+	if !ok {
+		return 0, ErrCollectionNotFound
+	}
+
+	t := time.Now()
+	// metadata based, cheap on large collections
+	numEntries, err := coll.EstimatedDocumentCount(mdc.ctx)
+	if err != nil {
+		return 0, err
+	}
+
+	filter := bson.D{{Key: "_id", Value: string(excludedKey)}}
+	numExcluded, err := coll.CountDocuments(mdc.ctx, filter, options.Count().SetLimit(1))
+	if err != nil {
+		return 0, err
+	}
+	duration := time.Since(t)
+	mdc.metricsHandler.AddRequestData(getOpID(countMetricLabel), duration, metrics.NonErrorCode)
+
+	numEntries -= numExcluded
+	if numEntries < 0 {
+		return 0, nil
+	}
+
+	return uint32(numEntries), nil
 }
 
 // Close will close the mongodb client

@@ -59,30 +59,27 @@ func TestOperations(t *testing.T) {
 	ttl := time.Second * time.Duration(1)
 	greaterTtl := time.Minute
 
-	retries, err := rcw.Increment(context.TODO(), "key1")
+	retries, remaining, err := rcw.IncrementWithExpire(context.TODO(), "key1", ttl, false)
 	require.Nil(t, err)
 	require.Equal(t, int64(1), retries)
+	require.Equal(t, ttl, remaining)
 
 	retries, err = rcw.Decrement(context.TODO(), "key1")
 	require.Nil(t, err)
 	require.Equal(t, int64(0), retries)
 
-	wasSet, err := rcw.SetExpire(context.TODO(), "key1", ttl)
-	require.Nil(t, err)
-	require.True(t, wasSet)
-
-	wasSet, err = rcw.SetGreaterExpireTTL(context.TODO(), "key1", greaterTtl)
+	wasSet, err := rcw.SetGreaterExpireTTL(context.TODO(), "key1", greaterTtl)
 	require.Nil(t, err)
 	require.True(t, wasSet)
 
 	err = rcw.ResetCounterAndKeepTTL(context.TODO(), "key1")
 	require.Nil(t, err)
 
-	retries, err = rcw.Increment(context.TODO(), "key1")
+	retries, _, err = rcw.IncrementWithExpire(context.TODO(), "key1", ttl, false)
 	require.Nil(t, err)
 	require.Equal(t, int64(1), retries)
 
-	retries, err = rcw.Increment(context.TODO(), "key1")
+	retries, _, err = rcw.IncrementWithExpire(context.TODO(), "key1", ttl, false)
 	require.Nil(t, err)
 	require.Equal(t, int64(2), retries)
 
@@ -231,16 +228,14 @@ func TestConcurrentOperations(t *testing.T) {
 		go func(idx int) {
 			switch idx % 5 {
 			case 0:
-				_, errIncrement := rcw.Increment(context.Background(), "key1")
+				_, _, errIncrement := rcw.IncrementWithExpire(context.Background(), "key1", ttl, false)
 				assert.Nil(t, errIncrement)
 			case 1:
-				_, errExpireTime := rcw.ExpireTime(context.TODO(), "key1")
-				if errExpireTime != redis.ErrKeyNotExists && errExpireTime != redis.ErrNoExpirationTimeForKey {
-					assert.Nil(t, errExpireTime)
-				}
+				_, _, errIncrement := rcw.IncrementWithExpire(context.Background(), "key1", ttl, true)
+				assert.Nil(t, errIncrement)
 			case 2:
-				_, errSetExpire := rcw.SetExpire(context.TODO(), "key1", ttl)
-				assert.Nil(t, errSetExpire)
+				_, errDecrement := rcw.Decrement(context.TODO(), "key1")
+				assert.Nil(t, errDecrement)
 			case 3:
 				errResetCounterAndKeepTTL := rcw.ResetCounterAndKeepTTL(context.TODO(), "key1")
 				assert.Nil(t, errResetCounterAndKeepTTL)
@@ -254,4 +249,113 @@ func TestConcurrentOperations(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
+}
+
+func TestRedisClientWrapper_IncrementWithExpire(t *testing.T) {
+	t.Parallel()
+
+	ttl := time.Minute
+	createWrapper := func(t *testing.T) (*miniredis.Miniredis, redis.RedisStorer) {
+		server := miniredis.RunT(t)
+		rcw, err := redis.NewRedisClientWrapper(redisClient.NewClient(&redisClient.Options{Addr: server.Addr()}))
+		require.Nil(t, err)
+		return server, rcw
+	}
+
+	t.Run("invalid ttl should error", func(t *testing.T) {
+		t.Parallel()
+
+		_, rcw := createWrapper(t)
+		_, _, err := rcw.IncrementWithExpire(context.TODO(), "key", 0, false)
+		require.Equal(t, redis.ErrInvalidTTL, err)
+	})
+	t.Run("should set ttl only when starting a new window", func(t *testing.T) {
+		t.Parallel()
+
+		server, rcw := createWrapper(t)
+		count, remaining, err := rcw.IncrementWithExpire(context.TODO(), "key", ttl, false)
+		require.Nil(t, err)
+		require.Equal(t, int64(1), count)
+		require.Equal(t, ttl, remaining)
+
+		server.FastForward(10 * time.Second)
+
+		count, remaining, err = rcw.IncrementWithExpire(context.TODO(), "key", ttl, false)
+		require.Nil(t, err)
+		require.Equal(t, int64(2), count)
+		require.Equal(t, ttl-10*time.Second, remaining)
+
+		server.FastForward(ttl)
+		require.False(t, server.Exists("key"))
+
+		count, remaining, err = rcw.IncrementWithExpire(context.TODO(), "key", ttl, false)
+		require.Nil(t, err)
+		require.Equal(t, int64(1), count)
+		require.Equal(t, ttl, remaining)
+	})
+	t.Run("persistent key should be kept when allowed", func(t *testing.T) {
+		t.Parallel()
+
+		server, rcw := createWrapper(t)
+		require.Nil(t, server.Set("key", "5"))
+
+		count, remaining, err := rcw.IncrementWithExpire(context.TODO(), "key", ttl, true)
+		require.Nil(t, err)
+		require.Equal(t, int64(0), count)
+		require.Equal(t, redis.NoExpiryTTL, remaining)
+
+		value, _ := server.Get("key")
+		require.Equal(t, "5", value)
+		require.Equal(t, time.Duration(0), server.TTL("key"))
+	})
+	t.Run("persistent key should get a new window when not allowed", func(t *testing.T) {
+		t.Parallel()
+
+		server, rcw := createWrapper(t)
+		require.Nil(t, server.Set("key", "5"))
+
+		count, remaining, err := rcw.IncrementWithExpire(context.TODO(), "key", ttl, false)
+		require.Nil(t, err)
+		require.Equal(t, int64(6), count)
+		require.Equal(t, ttl, remaining)
+		require.Equal(t, ttl, server.TTL("key"))
+	})
+}
+
+func TestRedisClientWrapper_ResetCounterAndKeepTTL(t *testing.T) {
+	t.Parallel()
+
+	ttl := time.Minute
+	createWrapper := func(t *testing.T) (*miniredis.Miniredis, redis.RedisStorer) {
+		server := miniredis.RunT(t)
+		rcw, err := redis.NewRedisClientWrapper(redisClient.NewClient(&redisClient.Options{Addr: server.Addr()}))
+		require.Nil(t, err)
+		return server, rcw
+	}
+
+	t.Run("existing key should be reset keeping its ttl", func(t *testing.T) {
+		t.Parallel()
+
+		server, rcw := createWrapper(t)
+		_, _, err := rcw.IncrementWithExpire(context.TODO(), "key", ttl, false)
+		require.Nil(t, err)
+		server.FastForward(10 * time.Second)
+
+		require.Nil(t, rcw.ResetCounterAndKeepTTL(context.TODO(), "key"))
+
+		value, _ := server.Get("key")
+		require.Equal(t, "0", value)
+		require.Equal(t, ttl-10*time.Second, server.TTL("key"))
+	})
+	t.Run("expired key should not be created", func(t *testing.T) {
+		t.Parallel()
+
+		server, rcw := createWrapper(t)
+		_, _, err := rcw.IncrementWithExpire(context.TODO(), "key", ttl, false)
+		require.Nil(t, err)
+		server.FastForward(ttl)
+
+		require.Nil(t, rcw.ResetCounterAndKeepTTL(context.TODO(), "key"))
+		require.False(t, server.Exists("key"))
+	})
 }
