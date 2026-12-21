@@ -7,25 +7,23 @@ import (
 
 // RedisClientStub -
 type RedisClientStub struct {
-	IncrementCalled              func(ctx context.Context, key string) (int64, error)
+	IncrementWithExpireCalled    func(ctx context.Context, key string, ttl time.Duration, allowPersistent bool) (int64, time.Duration, error)
 	DecrementCalled              func(ctx context.Context, key string) (int64, error)
-	SetExpireCalled              func(ctx context.Context, key string, ttl time.Duration) (bool, error)
 	SetExpireIfNotExistsCalled   func(ctx context.Context, key string, ttl time.Duration) (bool, error)
 	SetPersistCalled             func(ctx context.Context, key string) (bool, error)
 	SetGreaterExpireTTLCalled    func(ctx context.Context, key string, ttl time.Duration) (bool, error)
 	ResetCounterAndKeepTTLCalled func(ctx context.Context, key string) error
-	ExpireTimeCalled             func(ctx context.Context, key string) (time.Duration, error)
 	SetAllIfNoneExistCalled      func(ctx context.Context, keys []string, ttl time.Duration) (bool, error)
 	IsConnectedCalled            func(ctx context.Context) bool
 }
 
-// Increment -
-func (r *RedisClientStub) Increment(ctx context.Context, key string) (int64, error) {
-	if r.IncrementCalled != nil {
-		return r.IncrementCalled(ctx, key)
+// IncrementWithExpire -
+func (r *RedisClientStub) IncrementWithExpire(ctx context.Context, key string, ttl time.Duration, allowPersistent bool) (int64, time.Duration, error) {
+	if r.IncrementWithExpireCalled != nil {
+		return r.IncrementWithExpireCalled(ctx, key, ttl, allowPersistent)
 	}
 
-	return 0, nil
+	return 0, 0, nil
 }
 
 // Decrement -
@@ -34,15 +32,6 @@ func (r *RedisClientStub) Decrement(ctx context.Context, key string) (int64, err
 		return r.DecrementCalled(ctx, key)
 	}
 	return 0, nil
-}
-
-// SetExpire -
-func (r *RedisClientStub) SetExpire(ctx context.Context, key string, ttl time.Duration) (bool, error) {
-	if r.SetExpireCalled != nil {
-		return r.SetExpireCalled(ctx, key, ttl)
-	}
-
-	return false, nil
 }
 
 // SetExpireIfNotExists -
@@ -78,15 +67,6 @@ func (r *RedisClientStub) ResetCounterAndKeepTTL(ctx context.Context, key string
 	}
 
 	return nil
-}
-
-// ExpireTime -
-func (r *RedisClientStub) ExpireTime(ctx context.Context, key string) (time.Duration, error) {
-	if r.ExpireTimeCalled != nil {
-		return r.ExpireTimeCalled(ctx, key)
-	}
-
-	return 0, nil
 }
 
 // SetAllIfNoneExist -

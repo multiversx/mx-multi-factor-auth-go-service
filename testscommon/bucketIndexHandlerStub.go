@@ -9,7 +9,7 @@ type BucketIndexHandlerStub struct {
 	HasCalled                 func(key []byte) error
 	CloseCalled               func() error
 	AllocateBucketIndexCalled func() (uint32, error)
-	GetLastIndexCalled        func() (uint32, error)
+	CountCalled               func() (uint32, error)
 }
 
 // Get -
@@ -68,10 +68,10 @@ func (stub *BucketIndexHandlerStub) AllocateBucketIndex() (uint32, error) {
 	return 0, nil
 }
 
-// GetLastIndex -
-func (stub *BucketIndexHandlerStub) GetLastIndex() (uint32, error) {
-	if stub.GetLastIndexCalled != nil {
-		return stub.GetLastIndexCalled()
+// Count -
+func (stub *BucketIndexHandlerStub) Count() (uint32, error) {
+	if stub.CountCalled != nil {
+		return stub.CountCalled()
 	}
 	return 0, nil
 }

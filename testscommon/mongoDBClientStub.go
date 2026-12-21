@@ -14,6 +14,7 @@ type MongoDBClientStub struct {
 	RemoveCalled               func(coll mongodb.CollectionID, key []byte) error
 	GetIndexCalled             func(collID mongodb.CollectionID, key []byte) (uint32, error)
 	IncrementIndexCalled       func(collID mongodb.CollectionID, key []byte) (uint32, error)
+	CountEntriesCalled         func(collID mongodb.CollectionID, excludedKey []byte) (uint32, error)
 	PutIndexIfNotExistsCalled  func(collID mongodb.CollectionID, key []byte, index uint32) error
 	GetAllCollectionsIDsCalled func() []mongodb.CollectionID
 	CloseCalled                func() error
@@ -86,6 +87,15 @@ func (m *MongoDBClientStub) GetIndex(coll mongodb.CollectionID, key []byte) (uin
 func (m *MongoDBClientStub) IncrementIndex(coll mongodb.CollectionID, key []byte) (uint32, error) {
 	if m.IncrementIndexCalled != nil {
 		return m.IncrementIndexCalled(coll, key)
+	}
+
+	return 0, nil
+}
+
+// CountEntries -
+func (m *MongoDBClientStub) CountEntries(collID mongodb.CollectionID, excludedKey []byte) (uint32, error) {
+	if m.CountEntriesCalled != nil {
+		return m.CountEntriesCalled(collID, excludedKey)
 	}
 
 	return 0, nil

@@ -28,3 +28,6 @@ var ErrInvalidTTL = errors.New("invalid ttl")
 
 // ErrDuplicatedKeys signals that duplicated keys have been provided
 var ErrDuplicatedKeys = errors.New("duplicated keys")
+
+// ErrUnexpectedScriptResult signals that a redis script returned an unexpected result
+var ErrUnexpectedScriptResult = errors.New("unexpected script result")

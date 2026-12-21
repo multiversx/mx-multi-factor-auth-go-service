@@ -385,7 +385,7 @@ func (resolver *serviceResolver) checkGuardianAndVerifyCode(userIp string, reque
 
 	addressBytes := userAddress.AddressBytes()
 	resolver.userCritSection.RLock(string(addressBytes))
-	userInfo, err := resolver.getUserInfo(addressBytes)
+	userInfo, _, err := resolver.getUserInfoWithVersion(addressBytes)
 	resolver.userCritSection.RUnlock(string(addressBytes))
 	if err != nil {
 		return "", nil, err
@@ -526,7 +526,7 @@ func (resolver *serviceResolver) verifyCodesReturningGuardian(
 
 	addressBytes := userAddress.AddressBytes()
 	resolver.userCritSection.RLock(string(addressBytes))
-	userInfo, err := resolver.getUserInfo(addressBytes)
+	userInfo, _, err := resolver.getUserInfoWithVersion(addressBytes)
 	resolver.userCritSection.RUnlock(string(addressBytes))
 
 	if err != nil {
@@ -950,15 +950,6 @@ func (resolver *serviceResolver) addOTPToUserGuardian(userInfo core.UserInfo, gu
 	}
 
 	return withGuardianInfo(userInfo, guardianInfo), zeroQRAge, nil
-}
-
-func (resolver *serviceResolver) getUserInfo(userAddress []byte) (*core.UserInfo, error) {
-	encryptedDataMarshalled, err := resolver.registeredUsersDB.Get(userAddress)
-	if err != nil {
-		return nil, err
-	}
-
-	return resolver.unmarshalAndDecryptUserInfo(encryptedDataMarshalled)
 }
 
 // getUserInfoWithVersion reads from the primary, to be used before conditional writes

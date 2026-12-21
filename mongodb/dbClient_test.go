@@ -649,3 +649,90 @@ func TestMongoDBClient_PutIfVersion(t *testing.T) {
 		require.Equal(mt, int64(1), update.Lookup("u", "$set", "version").Int64())
 	})
 }
+
+func TestMongoDBClient_CountEntries(t *testing.T) {
+	t.Parallel()
+
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	defer mt.Close()
+
+	mt.Run("collection not found", func(mt *mtest.T) {
+		mt.Parallel()
+
+		client, err := mongodb.NewClient(mt.Client, "dbName", 4, &testscommon.StatusMetricsStub{})
+		require.Nil(mt, err)
+
+		val, err := client.CountEntries("another coll", []byte("key1"))
+		require.Equal(mt, mongodb.ErrCollectionNotFound, err)
+		require.Equal(mt, uint32(0), val)
+	})
+
+	mt.Run("estimated count fails", func(mt *mtest.T) {
+		mt.Parallel()
+
+		client, err := mongodb.NewClient(mt.Client, "dbName", 4, &testscommon.StatusMetricsStub{})
+		require.Nil(mt, err)
+
+		mt.AddMockResponses(mtest.CreateCommandErrorResponse(mtest.CommandError{
+			Code:    1,
+			Message: errExpected.Error(),
+		}))
+
+		val, err := client.CountEntries(usersCollID, []byte("key1"))
+		require.Equal(mt, errExpected.Error(), err.Error())
+		require.Equal(mt, uint32(0), val)
+	})
+
+	mt.Run("excluded key count fails", func(mt *mtest.T) {
+		mt.Parallel()
+
+		client, err := mongodb.NewClient(mt.Client, "dbName", 4, &testscommon.StatusMetricsStub{})
+		require.Nil(mt, err)
+
+		mt.AddMockResponses(
+			bson.D{{Key: "ok", Value: 1}, {Key: "n", Value: 5}},
+			mtest.CreateCommandErrorResponse(mtest.CommandError{
+				Code:    1,
+				Message: errExpected.Error(),
+			}),
+		)
+
+		val, err := client.CountEntries(usersCollID, []byte("key1"))
+		require.Equal(mt, errExpected.Error(), err.Error())
+		require.Equal(mt, uint32(0), val)
+	})
+
+	mt.Run("should not count the excluded key", func(mt *mtest.T) {
+		mt.Parallel()
+
+		client, err := mongodb.NewClient(mt.Client, "dbName", 4, &testscommon.StatusMetricsStub{})
+		require.Nil(mt, err)
+
+		ns := "dbName." + string(usersCollID)
+		mt.AddMockResponses(
+			bson.D{{Key: "ok", Value: 1}, {Key: "n", Value: 5}},
+			mtest.CreateCursorResponse(0, ns, mtest.FirstBatch, bson.D{{Key: "n", Value: 1}}),
+		)
+
+		val, err := client.CountEntries(usersCollID, []byte("key1"))
+		require.Nil(mt, err)
+		require.Equal(mt, uint32(4), val)
+	})
+
+	mt.Run("should work when the excluded key is missing", func(mt *mtest.T) {
+		mt.Parallel()
+
+		client, err := mongodb.NewClient(mt.Client, "dbName", 4, &testscommon.StatusMetricsStub{})
+		require.Nil(mt, err)
+
+		ns := "dbName." + string(usersCollID)
+		mt.AddMockResponses(
+			bson.D{{Key: "ok", Value: 1}, {Key: "n", Value: 5}},
+			mtest.CreateCursorResponse(0, ns, mtest.FirstBatch),
+		)
+
+		val, err := client.CountEntries(usersCollID, []byte("key1"))
+		require.Nil(mt, err)
+		require.Equal(mt, uint32(5), val)
+	})
+}

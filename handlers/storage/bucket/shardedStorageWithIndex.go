@@ -119,9 +119,9 @@ func (sswi *shardedStorageWithIndex) Has(key []byte) error {
 func (sswi *shardedStorageWithIndex) Count() (uint32, error) {
 	count := uint32(0)
 	for idx, bucket := range sswi.bucketHandlers {
-		numOfUsersInBucket, err := bucket.GetLastIndex()
+		numOfUsersInBucket, err := bucket.Count()
 		if err != nil {
-			log.Error("could not get last index", "error", err, "bucket", idx)
+			log.Error("could not count users", "error", err, "bucket", idx)
 			return 0, err
 		}
 		count += numOfUsersInBucket

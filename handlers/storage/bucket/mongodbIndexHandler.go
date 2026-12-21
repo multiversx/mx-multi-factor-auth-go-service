@@ -67,9 +67,9 @@ func (handler *mongodbIndexHandler) Has(key []byte) error {
 	return handler.mongodbClient.Has(handler.usersColl, key)
 }
 
-// GetLastIndex returns the last index that was allocated
-func (handler *mongodbIndexHandler) GetLastIndex() (uint32, error) {
-	return handler.mongodbClient.GetIndex(handler.usersColl, []byte(lastIndexKey))
+// Count returns the number of stored users, as allocated indexes can be left unused
+func (handler *mongodbIndexHandler) Count() (uint32, error) {
+	return handler.mongodbClient.CountEntries(handler.usersColl, []byte(lastIndexKey))
 }
 
 // Close closes the internal bucket

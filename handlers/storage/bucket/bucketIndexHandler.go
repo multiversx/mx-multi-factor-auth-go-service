@@ -90,6 +90,11 @@ func (handler *bucketIndexHandler) Has(key []byte) error {
 	return handler.bucket.Has(key)
 }
 
+// Count returns the last allocated index, the local storer cannot count its entries
+func (handler *bucketIndexHandler) Count() (uint32, error) {
+	return handler.GetLastIndex()
+}
+
 // GetLastIndex returns the last index that was allocated
 func (handler *bucketIndexHandler) GetLastIndex() (uint32, error) {
 	handler.mut.RLock()

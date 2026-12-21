@@ -2,14 +2,20 @@ package redis
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/redis/go-redis/v9"
+
+	"github.com/multiversx/mx-multi-factor-auth-go-service/core"
 )
 
 const (
 	pongValue = "PONG"
 )
+
+// NoExpiryTTL is the ttl returned for a persistent key
+const NoExpiryTTL = time.Duration(core.NoExpiryValue)
 
 // decrementCounterScript decrements the counter, with zero as lower bound
 var decrementCounterScript = redis.NewScript(`
@@ -25,6 +31,20 @@ if value == 0 then
 	return 0
 end
 return redis.call("DECR", KEYS[1])
+`)
+
+// incrementWithExpireScript increments the counter and starts a new ttl window when needed
+var incrementWithExpireScript = redis.NewScript(`
+local ttl = redis.call("PTTL", KEYS[1])
+if ttl == -1 and ARGV[2] == "1" then
+	return {0, -1}
+end
+local count = redis.call("INCR", KEYS[1])
+if count == 1 or ttl == -1 then
+	redis.call("PEXPIRE", KEYS[1], ARGV[1])
+	return {count, tonumber(ARGV[1])}
+end
+return {count, redis.call("PTTL", KEYS[1])}
 `)
 
 // setAllIfNoneExistScript sets all keys with the provided ttl in milliseconds, only if none of them exists
@@ -56,20 +76,37 @@ func NewRedisClientWrapper(client redis.UniversalClient) (*redisClientWrapper, e
 	}, nil
 }
 
-// Increment will run increment for the value corresponding to the specified key
-func (r *redisClientWrapper) Increment(ctx context.Context, key string) (int64, error) {
-	return r.client.Incr(ctx, key).Result()
+// IncrementWithExpire will atomically increment the counter and return it with its remaining ttl
+func (r *redisClientWrapper) IncrementWithExpire(ctx context.Context, key string, ttl time.Duration, allowPersistent bool) (int64, time.Duration, error) {
+	if ttl.Milliseconds() <= 0 {
+		return 0, 0, ErrInvalidTTL
+	}
+
+	persistentArg := "0"
+	if allowPersistent {
+		persistentArg = "1"
+	}
+
+	res, err := incrementWithExpireScript.Run(ctx, r.client, []string{key}, ttl.Milliseconds(), persistentArg).Int64Slice()
+	if err != nil {
+		return 0, 0, err
+	}
+	if len(res) != 2 {
+		return 0, 0, ErrUnexpectedScriptResult
+	}
+
+	count, remainingMs := res[0], res[1]
+	if remainingMs == -1 {
+		return count, NoExpiryTTL, nil
+	}
+
+	return count, time.Duration(remainingMs) * time.Millisecond, nil
 }
 
 // Decrement will atomically decrement the value corresponding to the specified key, without going below zero.
 // It will not create the key if it does not exist
 func (r *redisClientWrapper) Decrement(ctx context.Context, key string) (int64, error) {
 	return decrementCounterScript.Run(ctx, r.client, []string{key}).Int64()
-}
-
-// SetExpire will run expire for the specified key, setting the specified ttl
-func (r *redisClientWrapper) SetExpire(ctx context.Context, key string, ttl time.Duration) (bool, error) {
-	return r.client.Expire(ctx, key, ttl).Result()
 }
 
 // SetExpireIfNotExists will run expire for the specified key, setting the specified ttl, only if ttl is not set yet
@@ -87,26 +124,17 @@ func (r *redisClientWrapper) SetGreaterExpireTTL(ctx context.Context, key string
 	return r.client.ExpireGT(ctx, key, ttl).Result()
 }
 
-// ResetCounterAndKeepTTL will reset the failures counter for the specified key, but will keep its ttl
+// ResetCounterAndKeepTTL will reset an existing failures counter for the specified key, keeping its ttl
 func (r *redisClientWrapper) ResetCounterAndKeepTTL(ctx context.Context, key string) error {
 	_, err := r.client.SetArgs(ctx, key, 0, redis.SetArgs{
+		Mode:    "XX",
 		KeepTTL: true,
 	}).Result()
+	if errors.Is(err, redis.Nil) {
+		return nil
+	}
 
 	return err
-}
-
-// ExpireTime will return expire time for the specified key
-func (r *redisClientWrapper) ExpireTime(ctx context.Context, key string) (time.Duration, error) {
-	expTime, err := r.client.TTL(ctx, key).Result()
-	if err != nil {
-		return 0, err
-	}
-	if expTime == -2 {
-		return 0, ErrKeyNotExists
-	}
-
-	return expTime, nil
 }
 
 // SetAllIfNoneExist will atomically set all the specified keys with the specified ttl, only if none of them exists yet
